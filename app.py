@@ -17,8 +17,17 @@ st.set_page_config(
 st.title("⚽ UEFA Champions League Analytics")
 st.subheader("2026–27 Season | Performance Intelligence")
 
-@st.cache_data(ttl=60)
+@st.cache_data(ttl=300)
 def get_live_data():
+    try:
+        df, timestamp = fetch_standings()
+        return df, timestamp, None
+    except Exception as e:
+        return None, None, str(e)
+
+
+def fetch_standings():
+
 
     response = requests.get(
         "https://sportscore.com/api/widget/standings/",
@@ -28,6 +37,11 @@ def get_live_data():
         },
         timeout=30
     )
+
+    if response.status_code == 429:
+        raise RuntimeError(
+            "API rate limit reached. Using saved data."
+        )
 
     response.raise_for_status()
     data = response.json()
@@ -88,28 +102,60 @@ def get_live_data():
         ZoneInfo("America/Chicago")
     )
 
+    with sqlite3.connect("champions_league.db") as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS refresh_metadata (
+                id INTEGER PRIMARY KEY,
+                last_refresh TEXT
+            )
+        """)
+
+        conn.execute("""
+            INSERT OR REPLACE INTO refresh_metadata
+            (id, last_refresh)
+            VALUES (1, ?)
+        """, (timestamp.isoformat(),))
+
     return df, timestamp
 
 
-@st.fragment(run_every="60s")
+@st.fragment(run_every="300s")
 def dashboard():
 
     try:
-        df, timestamp = get_live_data()
+        df, timestamp, error = get_live_data()
 
-    except Exception as e:
-        st.error(f"Data refresh failed: {e}")
-        st.info("The dashboard will retry automatically.")
-        return
+        if error is not None:
+            raise RuntimeError(error)
+        st.success("API connection active")
 
-    st.success("API connection active")
+    except Exception:
+        try:
+            with sqlite3.connect("champions_league.db") as conn:
+                df = pd.read_sql_query(
+                    "SELECT * FROM team_standings", conn
+                )
+
+                metadata = conn.execute(
+                    "SELECT last_refresh FROM refresh_metadata WHERE id = 1"
+                ).fetchone()
+
+            timestamp = datetime.fromisoformat(metadata[0])
+
+            st.warning(
+                "API temporarily unavailable. Displaying saved standings."
+            )
+
+        except Exception:
+            st.error("No saved standings are available.")
+            return
 
     st.caption(
         "Last successful refresh: "
         + timestamp.strftime("%b %d, %Y | %I:%M:%S %p %Z")
     )
 
-    st.caption("Automatically refreshes every 60 seconds")
+    st.caption("Standings refresh every 5 minutes")
 
     total_teams = len(df)
     total_matches = int(df["Played"].sum() / 2)
