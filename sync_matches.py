@@ -1,0 +1,117 @@
+
+import requests
+import sqlite3
+import time
+from datetime import datetime, timezone
+
+URL = "https://sportscore.com/api/widget/matches/"
+
+
+def sync_matches():
+
+    response = requests.get(
+        URL,
+        params={
+            "sport": "football",
+            "limit": 50
+        },
+        timeout=30
+    )
+
+    if response.status_code == 429:
+        print("API rate limit reached. Skipping update.")
+        return
+
+    response.raise_for_status()
+
+    matches = response.json()["matches"]
+
+    ucl_matches = [
+        match for match in matches
+        if match.get("competition_slug")
+        == "uefa-champions-league"
+        and "2026-09-01" <= match["time"][:10]
+        <= "2027-06-30"
+    ]
+
+    updated = 0
+    added = 0
+
+    with sqlite3.connect("champions_league.db") as conn:
+
+        for match in ucl_matches:
+
+            existing = conn.execute("""
+                SELECT rowid FROM matches
+                WHERE url = ?
+                OR (
+                    home = ?
+                    AND away = ?
+                    AND substr(time, 1, 10) = ?
+                )
+            """, (
+                match["url"],
+                match["home"],
+                match["away"],
+                match["time"][:10]
+            )).fetchone()
+
+            if existing:
+
+                conn.execute("""
+                    UPDATE matches
+                    SET home_score = ?,
+                        away_score = ?,
+                        status = ?,
+                        status_text = ?,
+                        live_minute = ?,
+                        time = ?
+                    WHERE rowid = ?
+                """, (
+                    match["home_score"],
+                    match["away_score"],
+                    match["status"],
+                    match["status_text"],
+                    match["live_minute"],
+                    match["time"],
+                    existing[0]
+                ))
+
+                updated += 1
+
+            else:
+
+                conn.execute("""
+                    INSERT INTO matches (
+                        home, away, home_score,
+                        away_score, status,
+                        status_text, live_minute,
+                        time, url
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    match["home"],
+                    match["away"],
+                    match["home_score"],
+                    match["away_score"],
+                    match["status"],
+                    match["status_text"],
+                    match["live_minute"],
+                    match["time"],
+                    match["url"]
+                ))
+
+                added += 1
+
+        conn.commit()
+
+    print("\nMATCH SYNCHRONIZATION COMPLETE")
+    print("Champions League matches found:", len(ucl_matches))
+    print("Existing matches updated:", updated)
+    print("New matches added:", added)
+    print("Historical records preserved.")
+    print("Last sync:", datetime.now(timezone.utc))
+
+
+if __name__ == "__main__":
+    sync_matches()
