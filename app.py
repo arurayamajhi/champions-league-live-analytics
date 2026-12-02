@@ -314,6 +314,7 @@ with st.sidebar:
             "Live Match Center",
             "Historical Analytics",
             "Team Comparison",
+            "Predictive Analytics",
             "Data Pipeline Monitor"
         ]
     )
@@ -1535,3 +1536,964 @@ def refresh_engine():
 with st.sidebar:
     refresh_engine()
     st.caption("Automatic refresh enabled")
+
+
+# Predictive Analytics Dashboard
+
+from predictions import (
+    load_training_data,
+    league_statistics,
+    calculate_team_strengths,
+    predict_match,
+    predict_upcoming_fixtures,
+    backtest_model,
+    evaluate_model
+)
+
+
+def prediction_database_signature():
+
+    import hashlib
+
+    with sqlite3.connect("champions_league.db") as conn:
+
+        rows = conn.execute("""
+            SELECT home, away, home_score, away_score,
+                   status, time, url
+            FROM matches
+            ORDER BY time, home, away, url
+        """).fetchall()
+
+    signature = hashlib.sha256(
+        repr(rows).encode("utf-8")
+    ).hexdigest()
+
+    return signature
+
+
+@st.cache_data(ttl=300, max_entries=4)
+def get_prediction_data(database_signature):
+
+    training = load_training_data()
+
+    forecasts, skipped_fixtures = (
+        predict_upcoming_fixtures()
+    )
+
+    backtest, skipped_matches = backtest_model(
+        training
+    )
+
+    summary, confusion, classification = (
+        evaluate_model(backtest)
+    )
+
+    return (
+        training,
+        forecasts,
+        skipped_fixtures,
+        backtest,
+        summary,
+        confusion,
+        classification
+    )
+
+
+@st.fragment(run_every="300s")
+def predictive_dashboard():
+
+    st.header("Predictive Analytics")
+
+    st.caption(
+        "Statistical match forecasting | "
+        "Poisson probability model"
+    )
+
+    check_match_database()
+
+    try:
+        (
+            training,
+            forecasts,
+            skipped_fixtures,
+            backtest,
+            summary,
+            confusion,
+            classification
+        ) = get_prediction_data(
+            prediction_database_signature()
+        )
+
+    except Exception as e:
+        st.error(f"Prediction data unavailable: {e}")
+        return
+
+    c1, c2 = st.columns(2)
+
+    c1.metric(
+        "Model Accuracy",
+        f'{summary["Outcome Accuracy"]:.2%}'
+    )
+
+    c2.metric(
+        "Training Matches",
+        len(training)
+    )
+
+    c3, c4 = st.columns(2)
+
+    c3.metric(
+        "Upcoming Predictions",
+        len(forecasts)
+    )
+
+    c4.metric(
+        "Baseline Accuracy",
+        f'{summary["Baseline Accuracy"]:.2%}'
+    )
+
+    st.divider()
+
+    st.caption(
+        "Automatic prediction refresh: every 5 minutes "
+        "while this page is active. "
+        "Updated match records trigger model recalculation "
+        "on the next page refresh."
+    )
+
+    tab1, tab2, tab3 = st.tabs([
+        "Match Predictor",
+        "Upcoming Predictions",
+        "Model Evaluation"
+    ])
+
+    with tab1:
+        st.subheader("Interactive Match Predictor")
+
+        teams = sorted(
+            set(training["home"])
+            | set(training["away"])
+        )
+
+        c1, c2 = st.columns(2)
+
+        with c1:
+            home_team = st.selectbox(
+                "Home Team",
+                teams,
+                index=teams.index("Real Madrid")
+                if "Real Madrid" in teams else 0,
+                key="prediction_home"
+            )
+
+        with c2:
+            away_team = st.selectbox(
+                "Away Team",
+                teams,
+                index=teams.index("Arsenal")
+                if "Arsenal" in teams else 1,
+                key="prediction_away"
+            )
+
+        if home_team == away_team:
+
+            st.info("Please select two different teams.")
+
+        else:
+
+            prediction = predict_match(
+                home_team,
+                away_team,
+                training
+            )
+
+            predicted_score = (
+                prediction["Predicted Score"].split("-")
+            )
+
+            show_match_identity(
+                home_team,
+                away_team,
+                int(predicted_score[0]),
+                int(predicted_score[1]),
+                status="Model Prediction",
+                kickoff=(
+                    f'{prediction["Scoreline Probability"]:.1%}'
+                    " scoreline probability"
+                )
+            )
+
+            c1, c2 = st.columns(2)
+
+            c1.metric(
+                "Home Expected Goals",
+                f'{prediction["Home Expected Goals"]:.2f}'
+            )
+
+            c2.metric(
+                "Away Expected Goals",
+                f'{prediction["Away Expected Goals"]:.2f}'
+            )
+
+            st.subheader("Match Outcome Probabilities")
+
+            probability_data = pd.DataFrame({
+                "Outcome": [
+                    "Home Win", "Draw", "Away Win"
+                ],
+                "Probability": [
+                    prediction["Home Win Probability"],
+                    prediction["Draw Probability"],
+                    prediction["Away Win Probability"]
+                ]
+            })
+
+            fig = px.bar(
+                probability_data,
+                x="Probability",
+                y="Outcome",
+                orientation="h",
+                color="Outcome",
+                color_discrete_map={
+                    "Home Win": "#527FFF",
+                    "Draw": "#64748B",
+                    "Away Win": "#D6DFEF"
+                },
+                text="Probability"
+            )
+
+            fig.update_traces(
+                texttemplate="%{x:.1%}",
+                textposition="auto"
+            )
+
+            fig.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="#050B30",
+                plot_bgcolor="#050B30",
+                font_color="#E2E8FA",
+                showlegend=False,
+                height=280,
+                margin=dict(l=10, r=20, t=15, b=10),
+                xaxis=dict(
+                    range=[0, 1],
+                    tickformat=".0%",
+                    gridcolor="#303D66",
+                    title=""
+                ),
+                yaxis=dict(
+                    autorange="reversed",
+                    title=""
+                )
+            )
+
+            st.plotly_chart(
+                fig,
+                width="stretch",
+                key="prediction_outcomes"
+            )
+
+            st.caption(
+                "Most probable outcome: "
+                + prediction["Predicted Outcome"]
+            )
+
+            st.subheader("Additional Goal Probabilities")
+
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric(
+                "Both Teams to Score",
+                f'{prediction["Both Teams Score Probability"]:.1%}'
+            )
+
+            c2.metric(
+                "Over 2.5 Goals",
+                f'{prediction["Over 2.5 Goals Probability"]:.1%}'
+            )
+
+            c3.metric(
+                "Under 2.5 Goals",
+                f'{prediction["Under 2.5 Goals Probability"]:.1%}'
+            )
+
+            st.caption(
+                "Expected goals are estimated scoring rates "
+                "from the statistical model, not shot-based xG."
+            )
+
+            st.divider()
+
+            st.subheader("Scoreline Probability Matrix")
+
+            from predictions import goal_distribution
+
+            home_probs = goal_distribution(
+                prediction["Home Expected Goals"]
+            )
+
+            away_probs = goal_distribution(
+                prediction["Away Expected Goals"]
+            )
+
+            score_matrix = [
+                [
+                    home_probs[h] * away_probs[a]
+                    for a in range(7)
+                ]
+                for h in range(7)
+            ]
+
+            matrix = pd.DataFrame(
+                score_matrix,
+                index=range(7),
+                columns=range(7)
+            )
+
+            fig = px.imshow(
+                matrix,
+                labels={
+                    "x": f"{away_team} Goals",
+                    "y": f"{home_team} Goals",
+                    "color": "Probability"
+                },
+                color_continuous_scale=[
+                    [0, "#0B143D"],
+                    [0.35, "#203C89"],
+                    [0.70, "#3264FF"],
+                    [1, "#849FFF"]
+                ],
+                aspect="auto",
+                text_auto=".1%"
+            )
+
+            fig.update_traces(
+                hovertemplate=(
+                    "Home goals: %{y}<br>"
+                    "Away goals: %{x}<br>"
+                    "Probability: %{z:.2%}"
+                    "<extra></extra>"
+                )
+            )
+
+            fig.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="#050B30",
+                plot_bgcolor="#050B30",
+                font_color="#E2E8FA",
+                height=460,
+                margin=dict(l=40, r=25, t=20, b=40),
+                coloraxis_colorbar=dict(
+                    tickformat=".0%",
+                    title="Probability"
+                )
+            )
+
+            fig.update_xaxes(
+                dtick=1,
+                side="top"
+            )
+
+            fig.update_yaxes(dtick=1)
+
+            st.plotly_chart(
+                fig,
+                width="stretch",
+                key="prediction_heatmap"
+            )
+
+            coverage = float(matrix.sum().sum())
+
+            st.caption(
+                f"Displayed scorelines cover {coverage:.2%} "
+                "of total model probability. "
+                "Scores above six goals are omitted "
+                "from the visualization only."
+            )
+
+            st.subheader("Top 5 Most Likely Scorelines")
+
+            top_scores = pd.DataFrame(
+                prediction["Top Scorelines"]
+            )
+
+            top_scores["Scoreline"] = (
+                top_scores["Home Goals"].astype(str)
+                + " - "
+                + top_scores["Away Goals"].astype(str)
+            )
+
+            st.dataframe(
+                top_scores[[
+                    "Scoreline",
+                    "Probability"
+                ]],
+                column_config={
+                    "Probability":
+                        st.column_config.ProgressColumn(
+                            "Probability",
+                            min_value=0,
+                            max_value=1,
+                            format="percent"
+                        )
+                },
+                hide_index=True,
+                width="stretch"
+            )
+
+    with tab2:
+        st.subheader("Upcoming Match Predictions")
+
+        if forecasts.empty:
+
+            st.info("No upcoming predictions available.")
+
+        else:
+
+            forecast_display = forecasts.copy()
+
+            forecast_display["Kickoff CT"] = (
+                forecast_display["Kickoff"]
+                .dt.tz_convert("America/Chicago")
+                .dt.strftime("%b %d, %Y | %I:%M %p CT")
+            )
+
+            available_teams = sorted(
+                set(forecast_display["Home Team"])
+                | set(forecast_display["Away Team"])
+            )
+
+            selected_team = st.selectbox(
+                "Filter predictions by team",
+                ["All Teams"] + available_teams,
+                key="forecast_team_filter"
+            )
+
+            if selected_team != "All Teams":
+
+                forecast_display = forecast_display[
+                    (forecast_display["Home Team"] == selected_team)
+                    | (forecast_display["Away Team"] == selected_team)
+                ]
+
+            forecast_view = st.radio(
+                "Prediction display",
+                ["Cards", "Table"],
+                horizontal=True,
+                key="forecast_view"
+            )
+
+            st.caption(
+                f"{len(forecast_display)} fixture predictions"
+            )
+
+            if forecast_view == "Cards":
+
+                limit = st.selectbox(
+                    "Predictions to display",
+                    [5, 10, 20, "All"],
+                    index=0,
+                    key="forecast_limit"
+                )
+
+                visible = (
+                    forecast_display
+                    if limit == "All"
+                    else forecast_display.head(limit)
+                )
+
+                for _, match in visible.iterrows():
+
+                    score = match["Predicted Score"].split("-")
+
+                    show_match_identity(
+                        match["Home Team"],
+                        match["Away Team"],
+                        int(score[0]),
+                        int(score[1]),
+                        status="Model Forecast",
+                        kickoff=match["Kickoff CT"]
+                    )
+
+                    probabilities = [
+                        float(match["Home Win Probability"]),
+                        float(match["Draw Probability"]),
+                        float(match["Away Win Probability"])
+                    ]
+
+                    colors = [
+                        "#527FFF",
+                        "#64748B",
+                        "#D6DFEF"
+                    ]
+
+                    segments = "".join(
+                        f'<div style="width:{prob * 100}%;'
+                        f'background:{color};height:14px;">'
+                        '</div>'
+                        for prob, color in zip(
+                            probabilities, colors
+                        )
+                    )
+
+                    st.html(
+                        '<div style="display:flex;'
+                        'overflow:hidden;border-radius:6px;'
+                        'margin-bottom:12px;">'
+                        + segments
+                        + '</div>'
+                    )
+
+                    c1, c2, c3 = st.columns(3)
+
+                    c1.metric(
+                        "Home Win",
+                        f"{probabilities[0]:.1%}"
+                    )
+
+                    c2.metric(
+                        "Draw",
+                        f"{probabilities[1]:.1%}"
+                    )
+
+                    c3.metric(
+                        "Away Win",
+                        f"{probabilities[2]:.1%}"
+                    )
+
+                    st.caption(
+                        "Most probable outcome: "
+                        + match["Predicted Outcome"]
+                        + " | Exact score probability: "
+                        + f'{match["Scoreline Probability"]:.1%}'
+                    )
+
+                    st.divider()
+
+            else:
+
+                table = forecast_display.copy()
+
+                table["Home Crest"] = (
+                    table["Home Team"].map(get_team_logo)
+                )
+
+                table["Away Crest"] = (
+                    table["Away Team"].map(get_team_logo)
+                )
+
+                st.dataframe(
+                    table,
+                    column_order=[
+                        "Kickoff CT",
+                        "Home Crest",
+                        "Home Team",
+                        "Away Crest",
+                        "Away Team",
+                        "Predicted Score",
+                        "Predicted Outcome",
+                        "Home Win Probability",
+                        "Draw Probability",
+                        "Away Win Probability"
+                    ],
+                    column_config={
+                        "Home Crest":
+                            st.column_config.ImageColumn(
+                                "Home", width="small"
+                            ),
+                        "Away Crest":
+                            st.column_config.ImageColumn(
+                                "Away", width="small"
+                            ),
+                        "Home Win Probability":
+                            st.column_config.ProgressColumn(
+                                "Home Win",
+                                min_value=0,
+                                max_value=1,
+                                format="percent"
+                            ),
+                        "Draw Probability":
+                            st.column_config.ProgressColumn(
+                                "Draw",
+                                min_value=0,
+                                max_value=1,
+                                format="percent"
+                            ),
+                        "Away Win Probability":
+                            st.column_config.ProgressColumn(
+                                "Away Win",
+                                min_value=0,
+                                max_value=1,
+                                format="percent"
+                            )
+                    },
+                    hide_index=True,
+                    width="stretch"
+                )
+
+            export_columns = [
+                "Kickoff",
+                "Home Team",
+                "Away Team",
+                "Predicted Score",
+                "Predicted Outcome",
+                "Scoreline Probability",
+                "Home Expected Goals",
+                "Away Expected Goals",
+                "Home Win Probability",
+                "Draw Probability",
+                "Away Win Probability",
+                "Training Matches",
+                "Training Cutoff",
+                "Generated At"
+            ]
+
+            csv_data = forecast_display[
+                export_columns
+            ].to_csv(index=False)
+
+            st.download_button(
+                "Download Predictions CSV",
+                data=csv_data,
+                file_name="champions_league_predictions.csv",
+                mime="text/csv",
+                key="download_forecasts"
+            )
+
+            st.caption(
+                "Forecasts generated: "
+                + str(forecasts["Generated At"].iloc[0])
+            )
+
+        if not skipped_fixtures.empty:
+
+            with st.expander("Unavailable predictions"):
+
+                st.dataframe(
+                    skipped_fixtures,
+                    hide_index=True,
+                    width="stretch"
+                )
+
+    with tab3:
+        st.subheader("Historical Model Evaluation")
+
+        st.caption(
+            "Walk-forward validation using earlier match "
+            "records and a four-hour availability buffer."
+        )
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric(
+            "Outcome Accuracy",
+            f'{summary["Outcome Accuracy"]:.2%}'
+        )
+
+        c2.metric(
+            "Baseline Accuracy",
+            f'{summary["Baseline Accuracy"]:.2%}'
+        )
+
+        c3.metric(
+            "Accuracy Improvement",
+            f'{summary["Accuracy Improvement"] * 100:+.2f} pp'
+        )
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric(
+            "Matches Tested",
+            summary["Matches Tested"]
+        )
+
+        c2.metric(
+            "Exact Score Accuracy",
+            f'{summary["Exact Score Accuracy"]:.2%}'
+        )
+
+        c3.metric(
+            "Macro F1 Score",
+            f'{summary["Macro F1 Score"]:.3f}'
+        )
+
+        st.subheader("Model vs. Baseline Accuracy")
+
+        accuracy_data = pd.DataFrame({
+            "Model": [
+                "Poisson Model",
+                "Historical Baseline"
+            ],
+            "Accuracy": [
+                summary["Outcome Accuracy"],
+                summary["Baseline Accuracy"]
+            ]
+        })
+
+        fig = px.bar(
+            accuracy_data,
+            x="Accuracy",
+            y="Model",
+            orientation="h",
+            color="Model",
+            color_discrete_sequence=[
+                "#527FFF", "#D6DFEF"
+            ],
+            text="Accuracy"
+        )
+
+        fig.update_traces(
+            texttemplate="%{x:.2%}",
+            textposition="auto"
+        )
+
+        fig.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="#050B30",
+            plot_bgcolor="#050B30",
+            font_color="#E2E8FA",
+            showlegend=False,
+            height=260,
+            margin=dict(l=10, r=20, t=20, b=10),
+            xaxis=dict(
+                range=[0, 1],
+                tickformat=".0%",
+                gridcolor="#303D66",
+                title=""
+            ),
+            yaxis=dict(
+                autorange="reversed",
+                title=""
+            )
+        )
+
+        st.plotly_chart(
+            fig,
+            width="stretch",
+            key="evaluation_accuracy"
+        )
+
+        st.subheader("Probability and Goal Error Metrics")
+
+        c1, c2 = st.columns(2)
+
+        c1.metric(
+            "Multiclass Brier Score",
+            f'{summary["Multiclass Brier Score"]:.4f}'
+        )
+
+        c2.metric(
+            "Log Loss",
+            f'{summary["Log Loss"]:.4f}'
+        )
+
+        c1, c2 = st.columns(2)
+
+        c1.metric(
+            "Home Goal MAE",
+            f'{summary["Home Goal MAE"]:.3f}'
+        )
+
+        c2.metric(
+            "Away Goal MAE",
+            f'{summary["Away Goal MAE"]:.3f}'
+        )
+
+        st.caption(
+            "Lower Brier score, log loss and mean "
+            "absolute error indicate better performance."
+        )
+
+        st.subheader("Confusion Matrix")
+
+        fig = px.imshow(
+            confusion,
+            text_auto=True,
+            aspect="auto",
+            labels={
+                "x": "Predicted Outcome",
+                "y": "Actual Outcome",
+                "color": "Matches"
+            },
+            color_continuous_scale=[
+                [0, "#0B143D"],
+                [0.5, "#3264FF"],
+                [1, "#849FFF"]
+            ]
+        )
+
+        fig.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="#050B30",
+            plot_bgcolor="#050B30",
+            font_color="#E2E8FA",
+            height=400,
+            margin=dict(l=20, r=20, t=20, b=20)
+        )
+
+        st.plotly_chart(
+            fig,
+            width="stretch",
+            key="evaluation_confusion"
+        )
+
+        st.caption(
+            "Diagonal cells represent correctly "
+            "classified outcomes."
+        )
+
+        st.subheader("Classification Performance")
+
+        fig = px.bar(
+            classification,
+            x="Outcome",
+            y=["Precision", "Recall", "F1 Score"],
+            barmode="group",
+            color_discrete_sequence=[
+                "#527FFF",
+                "#D6DFEF",
+                "#64748B"
+            ]
+        )
+
+        fig.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="#050B30",
+            plot_bgcolor="#050B30",
+            font_color="#E2E8FA",
+            height=360,
+            legend=dict(
+                orientation="h",
+                title_text=""
+            ),
+            yaxis=dict(
+                range=[0, 1],
+                tickformat=".0%",
+                gridcolor="#303D66",
+                title="Performance"
+            ),
+            xaxis_title=""
+        )
+
+        st.plotly_chart(
+            fig,
+            width="stretch",
+            key="evaluation_classification"
+        )
+
+        st.dataframe(
+            classification,
+            column_config={
+                metric: st.column_config.NumberColumn(
+                    metric,
+                    format="percent"
+                )
+                for metric in [
+                    "Precision", "Recall", "F1 Score"
+                ]
+            },
+            hide_index=True,
+            width="stretch"
+        )
+
+        st.subheader("Historical Prediction Records")
+
+        history = backtest.copy()
+
+        history["Home Crest"] = (
+            history["Home Team"].map(get_team_logo)
+        )
+
+        history["Away Crest"] = (
+            history["Away Team"].map(get_team_logo)
+        )
+
+        history = history.sort_values(
+            "Kickoff", ascending=False
+        )
+
+        st.dataframe(
+            history,
+            column_order=[
+                "Kickoff",
+                "Home Crest",
+                "Home Team",
+                "Away Crest",
+                "Away Team",
+                "Predicted Score",
+                "Actual Score",
+                "Predicted Outcome",
+                "Actual Outcome",
+                "Outcome Correct",
+                "Training Matches"
+            ],
+            column_config={
+                "Home Crest":
+                    st.column_config.ImageColumn(
+                        "Home", width="small"
+                    ),
+                "Away Crest":
+                    st.column_config.ImageColumn(
+                        "Away", width="small"
+                    ),
+                "Outcome Correct":
+                    st.column_config.CheckboxColumn(
+                        "Correct Prediction"
+                    )
+            },
+            hide_index=True,
+            width="stretch",
+            height=450
+        )
+
+        st.download_button(
+            "Download Backtesting Results CSV",
+            data=backtest.to_csv(index=False),
+            file_name="model_backtest_results.csv",
+            mime="text/csv",
+            key="download_backtesting"
+        )
+
+        st.subheader("Model Limitations")
+
+        st.info(
+            "This experimental Poisson model assumes "
+            "independent team scoring. It uses a limited "
+            "historical dataset and does not incorporate "
+            "injuries, lineups, tactical changes or "
+            "opponent-adjusted strength ratings."
+        )
+
+        draw_recall = classification.loc[
+            classification["Outcome"] == "Draw",
+            "Recall"
+        ].iloc[0]
+
+        if draw_recall < 0.20:
+            st.warning(
+                f"Draw prediction recall is {draw_recall:.1%}. "
+                "The model currently struggles to classify "
+                "drawn matches correctly."
+            )
+
+        st.caption(
+            "Historical performance does not guarantee "
+            "future predictive accuracy. Match completion "
+            "times are approximated using a four-hour "
+            "buffer. External data verification is pending."
+        )
+
+    st.divider()
+
+    st.caption(
+        "Experimental statistical forecasts based on "
+        "collected historical match records. "
+        "Predictions are not guaranteed outcomes. "
+        "External data accuracy has not been independently "
+        "verified."
+    )
+
+
+if page == "Predictive Analytics":
+    predictive_dashboard()
+
