@@ -221,3 +221,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local databases and backups
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Local branding assets
+assets/
+
+# Python cache
+__pycache__/
+*.pyc

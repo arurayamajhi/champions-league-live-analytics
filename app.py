@@ -96,7 +96,7 @@ def show_match_identity(
 
     kickoff_label = escape(str(kickoff or ""))
 
-    st.markdown(
+    st.html(
         f"""
         <div style="
             background:linear-gradient(
@@ -171,8 +171,7 @@ def show_match_identity(
 
             </div>
         </div>
-        """,
-        unsafe_allow_html=True
+        """
     )
 
 
@@ -720,7 +719,7 @@ def dashboard():
         title="Offensive Performance vs Points Earned"
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     st.header("🔍 Individual Team Analysis")
 
@@ -969,7 +968,7 @@ def match_center():
                     "Home Team", "Away Crest", "Away Team", "Status"
                 ],
                 hide_index=True,
-                use_container_width=True
+                width="stretch"
             )
 
     with tab3:
@@ -1056,7 +1055,7 @@ def match_center():
                     "Away Crest", "Away Team"
                 ],
                 hide_index=True,
-                use_container_width=True
+                width="stretch"
             )
 
     st.caption("All kickoff times are in Central Time.")
@@ -1176,7 +1175,7 @@ def historical_dashboard():
         title="Cumulative Points Progression"
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     # Cumulative goals chart
 
@@ -1189,7 +1188,7 @@ def historical_dashboard():
         title="Cumulative Goals Progression"
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     # Individual team historical analysis
 
@@ -1216,7 +1215,7 @@ def historical_dashboard():
         color_discrete_sequence=["#36B37E", "#FF5630"]
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     # Home versus away analysis
 
@@ -1241,7 +1240,7 @@ def historical_dashboard():
     st.dataframe(
         summary,
         hide_index=True,
-        use_container_width=True
+        width="stretch"
     )
 
     st.subheader("Historical Match Records")
@@ -1281,7 +1280,7 @@ def historical_dashboard():
             "Cumulative Points"
         ],
         hide_index=True,
-        use_container_width=True
+        width="stretch"
     )
 
     st.caption(
@@ -1396,7 +1395,7 @@ def team_comparison_dashboard():
             )
         },
         hide_index=True,
-        use_container_width=True
+        width="stretch"
     )
 
 

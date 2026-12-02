@@ -1,3 +1,4 @@
+from database_guard import ensure_match_database, backup_database
 
 import requests
 import sqlite3
@@ -8,6 +9,11 @@ URL = "https://sportscore.com/api/widget/matches/"
 
 
 def sync_matches():
+
+    status = ensure_match_database()
+
+    if status == "unavailable":
+        raise RuntimeError("Match database unavailable.")
 
     response = requests.get(
         URL,
@@ -20,7 +26,7 @@ def sync_matches():
 
     if response.status_code == 429:
         print("API rate limit reached. Skipping update.")
-        return
+        return "rate_limited"
 
     response.raise_for_status()
 
@@ -111,6 +117,14 @@ def sync_matches():
     print("New matches added:", added)
     print("Historical records preserved.")
     print("Last sync:", datetime.now(timezone.utc))
+    try:
+        count = backup_database()
+        print("Automatic backup completed:", count, "matches")
+    except Exception as e:
+        print("Backup failed:", e)
+        return "backup_failed"
+
+    return "success"
 
 
 if __name__ == "__main__":
