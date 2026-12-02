@@ -585,3 +585,156 @@ def historical_dashboard():
 
 
 historical_dashboard()
+
+from comparison import get_comparison_data
+
+
+@st.fragment(run_every="300s")
+def team_comparison_dashboard():
+
+    st.divider()
+    st.header("⚔️ Advanced Team Comparison")
+
+    st.caption(
+        "Compare attacking, defensive and overall performance "
+        "across Champions League teams."
+    )
+
+    try:
+        df = get_comparison_data()
+    except Exception:
+        st.warning("Team comparison data unavailable.")
+        return
+
+    teams = df["Team"].tolist()
+
+    if len(teams) < 2:
+        st.warning("Not enough teams available.")
+        return
+
+    c1, c2 = st.columns(2)
+
+    with c1:
+        team_a = st.selectbox(
+            "Select first team",
+            teams,
+            index=0,
+            key="comparison_team_a"
+        )
+
+    with c2:
+        team_b = st.selectbox(
+            "Select second team",
+            teams,
+            index=1,
+            key="comparison_team_b"
+        )
+
+    if team_a == team_b:
+        st.info("Please select two different teams.")
+        return
+
+    a = df[df["Team"] == team_a].iloc[0]
+    b = df[df["Team"] == team_b].iloc[0]
+
+    c1, c2 = st.columns(2)
+
+    with c1:
+        st.subheader(team_a)
+        st.metric("League Position", int(a["Position"]))
+        st.metric("Points", int(a["Points"]))
+        st.metric("Win Percentage", f'{a["Win Percentage"]}%')
+
+    with c2:
+        st.subheader(team_b)
+        st.metric("League Position", int(b["Position"]))
+        st.metric("Points", int(b["Points"]))
+        st.metric("Win Percentage", f'{b["Win Percentage"]}%')
+
+    metrics = [
+        "Played",
+        "Wins",
+        "Draws",
+        "Losses",
+        "Goals For",
+        "Goals Against",
+        "Goal Difference",
+        "Goals Per Game",
+        "Conceded Per Game",
+        "Points Per Game",
+        "Points Efficiency"
+    ]
+
+    comparison_table = pd.DataFrame({
+        "Metric": metrics,
+        team_a: [a[m] for m in metrics],
+        team_b: [b[m] for m in metrics]
+    })
+
+    st.subheader("📋 Side-by-Side Statistics")
+
+    st.dataframe(
+        comparison_table,
+        hide_index=True,
+        use_container_width=True
+    )
+
+
+    st.subheader("📊 Team Performance Radar")
+
+    radar_metrics = {
+        "Goals Per Game Score": "Attack",
+        "Conceded Per Game Score": "Defense",
+        "Win Percentage Score": "Win Rate",
+        "Points Per Game Score": "Points Rate",
+        "Points Efficiency Score": "Efficiency",
+        "Goal Difference Score": "Goal Difference"
+    }
+
+    radar_data = []
+
+    for team in [team_a, team_b]:
+        row = df[df["Team"] == team].iloc[0]
+
+        for metric, label in radar_metrics.items():
+            radar_data.append({
+                "Team": team,
+                "Metric": label,
+                "Score": row[metric]
+            })
+
+    radar_df = pd.DataFrame(radar_data)
+
+    fig = px.line_polar(
+        radar_df,
+        r="Score",
+        theta="Metric",
+        color="Team",
+        line_close=True,
+        range_r=[0, 100],
+        color_discrete_sequence=["#2563EB", "#F97316"],
+        title="Relative Team Performance"
+    )
+
+    fig.data[0].update(
+        fill="toself",
+        fillcolor="rgba(37, 99, 235, 0.15)",
+        line=dict(width=3, dash="solid")
+    )
+
+    fig.data[1].update(
+        fill="toself",
+        fillcolor="rgba(249, 115, 22, 0.15)",
+        line=dict(width=3, dash="dash")
+    )  
+    fig.update_layout(height=500)
+
+    st.plotly_chart(fig, width="stretch")
+
+    st.caption(
+        "Scores represent league-wide percentile rankings. "
+        "Higher scores indicate stronger relative performance."
+    )
+
+
+team_comparison_dashboard()
