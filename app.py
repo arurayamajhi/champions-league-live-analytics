@@ -316,6 +316,7 @@ with st.sidebar:
             "Team Comparison",
             "Predictive Analytics",
             "Player Analytics",
+            "Match Intelligence",
             "Data Pipeline Monitor"
         ]
     )
@@ -2505,3 +2506,10 @@ if page == "Predictive Analytics":
 if page == "Player Analytics":
     from player_dashboard import player_dashboard
     player_dashboard(get_team_logo)
+
+
+# Match Intelligence Dashboard
+
+if page == "Match Intelligence":
+    from lineup_dashboard import render_historical_lineups
+    render_historical_lineups()
