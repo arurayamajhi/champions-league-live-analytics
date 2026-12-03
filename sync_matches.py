@@ -15,22 +15,43 @@ def sync_matches():
     if status == "unavailable":
         raise RuntimeError("Match database unavailable.")
 
-    response = requests.get(
-        URL,
-        params={
-            "sport": "football",
-            "limit": 50
-        },
-        timeout=30
-    )
+    from datetime import timedelta
 
-    if response.status_code == 429:
-        print("API rate limit reached. Skipping update.")
-        return "rate_limited"
+    today = datetime.now(timezone.utc).date()
 
-    response.raise_for_status()
+    dates = [
+        today - timedelta(days=1),
+        today
+    ]
 
-    matches = response.json()["matches"]
+    matches = []
+
+    for date in dates:
+
+        response = requests.get(
+            "https://sportscore.com/api/v1/fixtures/",
+            params={
+                "sport": "football",
+                "date": date.isoformat(),
+                "competition": "uefa-champions-league",
+                "limit": 100
+            },
+            timeout=30
+        )
+
+        if response.status_code == 429:
+            print("API rate limit reached. Skipping update.")
+            return "rate_limited"
+
+        response.raise_for_status()
+
+        daily_matches = response.json()["matches"]
+
+        matches.extend(daily_matches)
+
+        print(f"{date}: {len(daily_matches)} fixtures retrieved")
+
+        time.sleep(2)
 
     ucl_matches = [
         match for match in matches

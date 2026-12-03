@@ -315,6 +315,7 @@ with st.sidebar:
             "Historical Analytics",
             "Team Comparison",
             "Predictive Analytics",
+            "Player Analytics",
             "Data Pipeline Monitor"
         ]
     )
@@ -2497,3 +2498,10 @@ def predictive_dashboard():
 if page == "Predictive Analytics":
     predictive_dashboard()
 
+
+
+# Player Analytics Dashboard
+
+if page == "Player Analytics":
+    from player_dashboard import player_dashboard
+    player_dashboard(get_team_logo)
