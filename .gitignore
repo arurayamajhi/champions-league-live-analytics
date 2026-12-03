@@ -234,3 +234,7 @@ assets/
 # Python cache
 __pycache__/
 *.pyc
+
+# Local development backups
+*.bak
+backups/
