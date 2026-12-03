@@ -17,7 +17,7 @@ def load_players():
 
     with sqlite3.connect(DB) as conn:
         return pd.read_sql_query(
-            "SELECT * FROM player_rosters",
+            "SELECT * FROM unified_rosters",
             conn
         )
 
@@ -33,47 +33,28 @@ def clean_value(value, suffix=""):
 
 
 def player_headshot(url, name, size=90):
-    url = "" if pd.isna(url) else str(url)
-
-    safe_name = escape(str(name), quote=True)
-
-    parsed = urlparse(url)
-
-    fallback = f"""
-    <svg xmlns="http://www.w3.org/2000/svg"
-         width="{size}" height="{size}"
-         viewBox="0 0 100 100">
-        <rect width="100" height="100"
-              rx="12" fill="#101C50"/>
-        <circle cx="50" cy="32" r="17"
-                fill="#7583AD"/>
-        <path d="M15 94 Q15 55 50 55
-                 Q85 55 85 94"
-              fill="#7583AD"/>
-    </svg>
-    """
-
-    image = ""
-
-    if parsed.scheme == "https" and parsed.hostname == "img.thesports.com":
-        image = f"""
-        <img src="{escape(url, quote=True)}"
-             alt="{safe_name}"
-             loading="lazy"
-             style="position:absolute;inset:0;
-                    width:100%;height:100%;
-                    object-fit:contain;">
-        """
-
     return f"""
-    <div style="position:relative;
-                width:{size}px;
-                height:{size}px;
+    <div role="img" aria-label="Headshot unavailable"
+         style="position:relative;
+                width:{size}px;height:{size}px;
+                max-width:100%;
                 flex-shrink:0;
-                overflow:hidden;
-                border-radius:12px;">
-        {fallback}
-        {image}
+                background:#080F35;
+                border:1px solid #28386D;
+                border-radius:14px;
+                overflow:hidden;">
+        <div style="position:absolute;
+                    top:15%;left:33%;
+                    width:34%;height:34%;
+                    border-radius:50%;
+                    background:#7583AD;">
+        </div>
+        <div style="position:absolute;
+                    bottom:0;left:15%;
+                    width:70%;height:43%;
+                    border-radius:50% 50% 0 0;
+                    background:#7583AD;">
+        </div>
     </div>
     """
 
@@ -84,39 +65,68 @@ def player_card(player):
     position = escape(clean_value(player["Position"]))
     country = escape(clean_value(player["Nationality"]))
     age = escape(clean_value(player["Age"]))
-    height = escape(clean_value(player["Height CM"], " cm"))
+    source = escape(clean_value(player["Source"]))
 
     photo = player_headshot(
         player["Player Image"],
         player["Player"],
-        96
+        90
     )
 
     st.html(f"""
-    <div style="display:flex;align-items:center;
-                gap:16px;padding:16px;
-                background:#101C50;
+    <div style="display:flex;
+                flex-wrap:wrap;
+                align-items:center;
+                justify-content:center;
+                gap:14px;
+                padding:16px;
+                background:linear-gradient(
+                    145deg,#101C50,#0B143D
+                );
                 border:1px solid #28386D;
                 border-radius:14px;
-                margin-bottom:10px;">
+                min-height:155px;
+                box-sizing:border-box;
+                margin-bottom:8px;">
+
         {photo}
-        <div style="min-width:0;">
-            <div style="font-size:18px;
-                        font-weight:700;color:white;">
+
+        <div style="flex:1 1 140px;
+                    min-width:0;
+                    overflow-wrap:anywhere;">
+
+            <div style="font-size:17px;
+                        font-weight:700;
+                        line-height:1.3;
+                        color:#FFFFFF;">
                 {name}
             </div>
-            <div style="color:#849FFF;">
+
+            <div style="color:#849FFF;
+                        font-size:13px;
+                        font-weight:600;
+                        margin-top:5px;">
                 {position}
             </div>
-            <div style="color:#C5CDDE;font-size:13px;">
+
+            <div style="color:#C5CDDE;
+                        font-size:12px;
+                        margin-top:5px;">
                 {team}
             </div>
-            <div style="color:#C5CDDE;font-size:13px;">
+
+            <div style="color:#C5CDDE;
+                        font-size:12px;
+                        margin-top:4px;">
                 {country} | Age: {age}
             </div>
-            <div style="color:#C5CDDE;font-size:13px;">
-                Height: {height}
+
+            <div style="color:#849FFF;
+                        font-size:10px;
+                        margin-top:8px;">
+                {source} · Provisional
             </div>
+
         </div>
     </div>
     """)
@@ -133,9 +143,20 @@ def player_dashboard(get_team_logo=None):
         return
 
     st.caption(
-        "Source: SportScore club roster records. "
-        "Official UEFA squad registration and player "
-        "identities have not been independently verified."
+        "2026–27 provisional roster data. "
+        "Official UEFA squad registration and current "
+        "club assignments require verification."
+    )
+
+    st.markdown(
+        "Football data provided by "
+        "[Football-Data.org](https://www.football-data.org/) "
+        "| Supplementary data: "
+        "[SportScore](https://sportscore.com/)"
+    )
+
+    st.caption(
+        "Season-specific headshots pending verification."
     )
 
     df["Position"] = df["Position"].fillna("Unknown")
@@ -176,6 +197,13 @@ def player_dashboard(get_team_logo=None):
         squad = df[df["Team"] == team].copy()
 
         st.subheader(team)
+
+        if team == "Slovan Bratislava":
+            st.warning(
+                "Supplementary SportScore roster. "
+                "Current-season accuracy is unverified."
+            )
+
         st.caption(f"{len(squad)} player records")
 
         col1, col2 = st.columns(2)
